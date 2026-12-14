@@ -30,7 +30,7 @@ O critério do filtro está em `briefing.py`, no texto `INSTRUCOES`.
    - `GEMINI_API_KEY`: chave do Google AI Studio (obrigatória para filtrar e resumir)
    - `OPENALEX_API_KEY`: chave gratuita do OpenAlex (opcional; sem ela o limite diário é mais baixo)
 2. **Variável** opcional `GEMINI_MODEL` para fixar o modelo. Sem ela, o script escolhe sozinho o Gemini Flash mais recente disponível.
-3. **Pages**: Settings → Pages → Deploy from a branch → `main` / `docs`. No plano gratuito, só funciona com o repositório público.
+3. **Pages**: Settings → Pages → Deploy from a branch → `haha` / `docs` (o ramo principal deste repositório). No plano gratuito, só funciona com o repositório público.
 
 Para correr à mão: separador **Actions** → **Briefing RD** → **Run workflow**.
 
