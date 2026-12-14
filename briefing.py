@@ -97,13 +97,28 @@ def recolher_gdelt(consultas, dias):
     return out
 
 
+def ler_google_news(url):
+    """Pede um feed do Google News; se vier vazio ou bloqueado, espera e tenta mais uma vez."""
+    for espera in (0, 20):
+        time.sleep(espera)
+        r = requests.get(url, headers=UA, timeout=60)
+        f = feedparser.parse(r.content)
+        if r.status_code == 200 and f.entries:
+            return f, ""
+        motivo = f"HTTP {r.status_code}" + ("" if r.status_code != 200 else " sem itens")
+        if b"<rss" not in r.content[:500]:
+            motivo += " (não veio RSS: provável bloqueio do Google)"
+    return f, motivo
+
+
 def recolher_google_news(consultas, dias):
     out = []
     for c in consultas:
         url = ("https://news.google.com/rss/search?q=" + urllib.parse.quote(f"{c['q']} when:{dias}d")
                + f"&hl={c['hl']}&gl={c['gl']}&ceid={urllib.parse.quote(c['ceid'])}")
+        rotulo = c.get("nome") or f"{c['hl']}/{c['gl']}"
         try:
-            f = feedparser.parse(requests.get(url, headers=UA, timeout=60).content)
+            f, motivo = ler_google_news(url)
             for e in f.entries:
                 fonte = getattr(getattr(e, "source", None), "title", "") or ""
                 titulo = e.get("title", "")
@@ -114,10 +129,125 @@ def recolher_google_news(consultas, dias):
                     data = time.strftime("%Y-%m-%d", e.published_parsed)
                 out.append(item(titulo, e.get("link", ""), fonte, data, "Google News", c["hl"], c["gl"],
                                 e.get("summary", "")))
-            log(f"Google News {c['hl']}: {len(f.entries)}")
+            log(f"Google News {rotulo}: {len(f.entries)}" + (f" — {motivo}" if motivo else ""))
         except Exception as e:  # noqa: BLE001
-            log(f"Google News {c['hl']} falhou: {e}")
-        time.sleep(1)
+            log(f"Google News {rotulo} falhou: {str(e)[:100]}")
+        time.sleep(3)
+    return out
+
+
+# GDELT em ficheiros brutos: publicados de 15 em 15 minutos, sem o limite de pedidos da pesquisa.
+GDELT_BASE = "http://data.gdeltproject.org/gdeltv2/"
+
+
+def _ler_gkg(nome, termos):
+    import io
+    import zipfile
+    try:
+        r = requests.get(GDELT_BASE + nome, headers=UA, timeout=60)
+        if r.status_code != 200:
+            return None, []
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        achados = []
+        with z.open(z.namelist()[0]) as fh:
+            for linha in io.TextIOWrapper(fh, encoding="utf-8", errors="ignore"):
+                low = linha.lower()
+                if not any(t in low for t in termos):
+                    continue
+                col = linha.rstrip("\n").split("\t")
+                if len(col) < 27:
+                    continue
+                url = col[4]
+                m = re.search(r"<PAGE_TITLE>(.*?)</PAGE_TITLE>", col[26])
+                titulo = html.unescape(m.group(1)) if m else ""
+                alvo = (titulo + " " + url).lower()
+                forca = sum(t in alvo for t in termos)
+                if forca and titulo:
+                    achados.append((forca, col[1][:8], url, titulo, col[3]))
+        return True, achados
+    except Exception:  # noqa: BLE001
+        return False, []
+
+
+def recolher_gdelt_ficheiros(cfg):
+    from concurrent.futures import ThreadPoolExecutor
+    horas = cfg.get("gdelt_horas", 26)
+    termos = [t.lower() for t in cfg["gdelt_termos"]]
+    agora = HOJE.replace(minute=HOJE.minute - HOJE.minute % 15, second=0, microsecond=0) - dt.timedelta(minutes=15)
+    nomes = []
+    for k in range(horas * 4):
+        t = (agora - dt.timedelta(minutes=15 * k)).strftime("%Y%m%d%H%M%S")
+        nomes += [f"{t}.gkg.csv.zip", f"{t}.translation.gkg.csv.zip"]
+    ok = falhou = 0
+    vistos_url, achados = set(), []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for res, lista in ex.map(lambda n: _ler_gkg(n, termos), nomes):
+            if res:
+                ok += 1
+            else:
+                falhou += 1
+            for a in lista:
+                if a[2] not in vistos_url:
+                    vistos_url.add(a[2])
+                    achados.append(a)
+    achados.sort(key=lambda a: -a[0])
+    maximo = cfg.get("gdelt_max", 200)
+    out = [item(t, u, fonte, f"{d[:4]}-{d[4:6]}-{d[6:8]}", "GDELT") for _, d, u, t, fonte in achados[:maximo]]
+    log(f"GDELT (ficheiros): {ok} ficheiros lidos, {falhou} falhados, {len(achados)} artigos com os termos, {len(out)} seguem")
+    return out
+
+
+def recolher_ue(cfg):
+    """Chamadas abertas e a abrir no portal Funding & Tenders da Comissão Europeia."""
+    out = []
+    consulta = {"bool": {"must": [{"terms": {"type": ["1", "2", "8"]}},
+                                  {"terms": {"status": ["31094501", "31094502"]}}]}}
+    for texto in cfg.get("ue_termos", []):
+        try:
+            r = requests.post("https://api.tech.ec.europa.eu/search-api/prod/rest/search",
+                              params={"apiKey": "SEDIA", "text": texto, "pageSize": "50", "pageNumber": "1"},
+                              files={"query": ("blob", json.dumps(consulta), "application/json"),
+                                     "languages": ("blob", '["en"]', "application/json")},
+                              headers=UA, timeout=60)
+            r.raise_for_status()
+            res = r.json().get("results", [])
+            for x in res:
+                md = x.get("metadata", {}) or {}
+                titulo = (md.get("title") or [x.get("title") or x.get("content") or ""])[0]
+                ident = (md.get("identifier") or [""])[0]
+                prazo = (md.get("deadlineDate") or [""])[0][:10]
+                url = x.get("url") or (f"https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/topic-details/{ident.lower()}" if ident else "")
+                out.append(item(f"{titulo} ({ident})" if ident else titulo, url, "Comissão Europeia — Funding & Tenders",
+                                HOJE.strftime("%Y-%m-%d"), "UE", "en", "UE", f"Prazo: {prazo}. {(md.get('description') or [''])[0]}"))
+            log(f"UE Funding & Tenders «{texto}»: {len(res)}")
+        except Exception as e:  # noqa: BLE001
+            log(f"UE Funding & Tenders «{texto}» falhou: {str(e)[:100]}")
+    return out
+
+
+def recolher_reliefweb(cfg):
+    """Ofertas de trabalho e consultorias no ReliefWeb (precisa de um appname aprovado: variável RELIEFWEB_APPNAME)."""
+    appname = os.environ.get("RELIEFWEB_APPNAME", "").strip()
+    if not appname:
+        return []
+    out = []
+    try:
+        corpo = {"profile": "list", "limit": 60, "sort": ["date.created:desc"],
+                 "query": {"value": " OR ".join(f'"{t}"' for t in cfg.get("trabalho_termos", [])), "operator": "OR"},
+                 "fields": {"include": ["title", "url", "source.name", "country.name", "date.closing", "date.created", "body"]}}
+        r = requests.post(f"https://api.reliefweb.int/v2/jobs?appname={urllib.parse.quote(appname)}", json=corpo,
+                          headers=UA, timeout=60)
+        r.raise_for_status()
+        for x in r.json().get("data", []):
+            f = x.get("fields", {})
+            fonte = ", ".join(s["name"] for s in f.get("source", [])[:1])
+            pais = ", ".join(c["name"] for c in f.get("country", [])[:2])
+            prazo = (f.get("date", {}) or {}).get("closing", "")[:10]
+            out.append(item(f.get("title", ""), f.get("url", ""), fonte, (f.get("date", {}) or {}).get("created", "")[:10],
+                            "ReliefWeb", "en", pais, f"Prazo: {prazo}. {f.get('body', '')[:300]}"))
+        log(f"ReliefWeb (trabalho): {len(out)}")
+    except Exception as e:  # noqa: BLE001
+        log(f"ReliefWeb falhou: {str(e)[:100]}")
     return out
 
 
@@ -196,7 +326,7 @@ def limpar(itens, vistos, excluir, maximo):
 # ---------------------------------------------------------------- filtro com Gemini
 
 SECCOES = ["UE e ONU", "Europa", "Portugal", "Escócia e Reino Unido", "Investigação",
-           "Alertas de substâncias", "Financiamento e chamadas", "Mundo"]
+           "Alertas de substâncias", "Trabalho e oportunidades", "Mundo"]
 
 INSTRUCOES = f"""És o filtro de um briefing diário sobre drogas, política de drogas e redução de riscos e danos,
 feito para uma assistente social e ativista europeia que é ela própria pessoa que usa drogas, trabalha
@@ -208,7 +338,11 @@ O critério não é «é da Europa», é «serve a quem trabalha nisto na Europa
 - o que vem de fora (ONU, Américas, África, Ásia, Oceânia) quando traz um precedente, dados, uma decisão,
   uma prática ou uma luta que pode ser usada ou aprendida na Europa — mesmo que seja de um sítio remoto;
 - investigação científica sobre o tema, de qualquer país;
-- alertas sobre substâncias, chamadas, consultas e financiamento.
+- alertas sobre substâncias;
+- OPORTUNIDADES para ela: ofertas de emprego, consultorias, bolsas, fellowships, chamadas de propostas, financiamento,
+  consultas públicas, apelos a contributos e candidaturas, em drogas, redução de riscos, VIH e hepatites, direitos
+  humanos, juventude, trabalho social ou saúde pública, em organizações europeias ou internacionais, ou remotas. Vão
+  para a secção «Trabalho e oportunidades» e o resumo diz quem, o quê, onde e o prazo (AAAA-MM-DD) se vier no texto.
 Fica de fora: notícias locais dos EUA sem lição geral; apreensões, detenções e crime sem ângulo de política;
 «harm reduction» usado noutro sentido (eleições, política externa, tabaco, jogo); publicidade de clínicas;
 páginas de etiqueta ou listas; conteúdo repetido.
@@ -216,7 +350,8 @@ páginas de etiqueta ou listas; conteúdo repetido.
 Para cada item recebes id, título, fonte, país, língua e às vezes um excerto. Devolve SÓ um array JSON com um
 objeto por item que ENTRA (os que ficam de fora não aparecem), com estes campos:
 - "id": o id recebido
-- "nota": 1 a 5 (5 = muda alguma coisa para a Europa; 3 = vale a pena saber)
+- "nota": 1 a 5 (5 = muda alguma coisa para a Europa; 3 = vale a pena saber). Investigação científica só leva 4 ou 5
+  se trouxer dados novos ou resultados que mudam práticas ou políticas; artigos de rotina levam 2.
 - "seccao": uma destas: {", ".join(SECCOES)}
 - "resumo": uma ou duas frases em português de Portugal (AO90) sobre o que é e o que muda. Usa SÓ o que está no
   título e no excerto; não inventes números, nomes nem factos. Não escrevas «toxicodependente», «abuso de drogas»
@@ -338,6 +473,17 @@ def bloco(i):
             f'<div>{e(i.get("resumo", ""))}</div>{porque}</div>')
 
 
+MAX_INV = 8
+
+
+def limitar_investigacao(itens, maximo):
+    inv = sorted([i for i in itens if i["seccao"] == "Investigação"], key=lambda x: -x["nota"])
+    fora = {i["id"] for i in inv[maximo:]}
+    if fora:
+        log(f"Investigação: ficaram os {maximo} melhores artigos, {len(fora)} deixados de fora")
+    return [i for i in itens if i["id"] not in fora]
+
+
 def pagina(itens, dia, arquivo_html):
     ordem = sorted(sorted(itens, key=lambda x: x["data"], reverse=True), key=lambda x: -x["nota"])
     top = ordem[:3]
@@ -353,7 +499,7 @@ def pagina(itens, dia, arquivo_html):
         sec = [i for i in ordem[3:] if i["seccao"] == s]
         if sec:
             partes.append(f"<h2>{e(s)}</h2>" + "".join(bloco(i) for i in sec))
-    partes.append("<div class='rodape'>Feito automaticamente: recolha no GDELT, Google News e OpenAlex, filtro e resumos "
+    partes.append("<div class='rodape'>Feito automaticamente: recolha no GDELT, Google News, OpenAlex e portal de financiamento da UE, filtro e resumos "
                   "com IA a partir do título e do excerto. Confirma na fonte antes de usar.<br>"
                   + "<br>".join(e(x) for x in relatorio) + "</div></html>")
     return "".join(partes)
@@ -377,7 +523,7 @@ def publicar(ficam):
     f_dia = DADOS / "dias" / f"{dia}.json"
     antes = json.loads(f_dia.read_text()) if f_dia.exists() else []
     ids = {i["id"] for i in antes}
-    todos = antes + [i for i in ficam if i["id"] not in ids]
+    todos = limitar_investigacao(antes + [i for i in ficam if i["id"] not in ids], MAX_INV)
     f_dia.write_text(json.dumps(todos, ensure_ascii=False, indent=1))
 
     html_dia = pagina(todos, dia, None)
@@ -413,13 +559,17 @@ def main():
     corte = (HOJE - dt.timedelta(days=cfg["dias_memoria"])).strftime("%Y-%m-%d")
     vistos = {k: v for k, v in vistos.items() if v >= corte}
 
-    brutos = (recolher_gdelt(cfg["gdelt"], cfg["janela_dias"])
+    brutos = (recolher_gdelt_ficheiros(cfg)
               + recolher_google_news(cfg["google_news"], cfg["janela_dias"])
+              + recolher_ue(cfg)
+              + recolher_reliefweb(cfg)
               + recolher_openalex(cfg["openalex"], cfg["openalex_dias"])
               + recolher_rss(cfg.get("rss") or []))
     log(f"Recolhidos: {len(brutos)}")
     candidatos = limpar(brutos, vistos, cfg["excluir_dominios"], cfg["max_candidatos"])
     ficam, processados = filtrar(candidatos, cfg)
+    global MAX_INV
+    MAX_INV = cfg.get("max_investigacao", 8)
 
     # só se marca como visto o que a IA leu, para nada se perder numa corrida que falhe
     for k in processados:

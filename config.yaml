@@ -2,30 +2,74 @@
 # Mexe aqui para mudar o que se procura. O resto do código não precisa de mudar.
 
 janela_dias: 2          # quanto tempo para trás se procura em cada corrida (há sobreposição; os repetidos saem)
-max_candidatos: 400     # máximo de itens que vão ao filtro da IA por corrida
+max_candidatos: 450     # máximo de itens que vão ao filtro da IA por corrida
 lote: 60                # itens por pedido à IA
 pausa_ia_s: 13          # pausa entre pedidos à IA (o nível gratuito do Gemini aceita poucos pedidos por minuto)
 nota_minima: 3          # 1 a 5; só entram itens com nota igual ou superior
+max_investigacao: 8     # máximo de artigos científicos por dia (ficam os de nota mais alta)
 dias_memoria: 45        # durante quanto tempo um link já visto não volta a entrar
 
-# GDELT: notícias do mundo inteiro. Pesquisa-se em inglês e ele procura em 65 línguas traduzidas.
-# Regras: frases entre aspas; vários termos com OR têm de ir entre parênteses.
-gdelt:
-  - '"harm reduction" (drug OR drugs OR overdose OR syringe OR needle)'
-  - '"drug policy"'
-  - '("drug consumption room" OR "supervised consumption" OR "safe consumption site" OR "overdose prevention centre" OR "overdose prevention center")'
-  - '"drug checking"'
-  - '(naloxone OR nitazene OR nitazenes OR xylazine)'
-  - '"people who use drugs"'
-  - '(decriminalisation OR decriminalization) drugs'
-  - '("opioid agonist" OR "opioid substitution" OR methadone OR buprenorphine)'
-  - '("drug-related deaths" OR "drug deaths" OR "overdose deaths")'
-  - '("cannabis regulation" OR "cannabis legalisation" OR "cannabis legalization")'
-  - '("psychedelic therapy" OR psilocybin OR "MDMA-assisted")'
-  - '("Commission on Narcotic Drugs" OR UNODC OR "EU Drugs Agency" OR EUDA)'
+# GDELT: imprensa do mundo inteiro, lida nos ficheiros brutos que o GDELT publica de 15 em 15 minutos
+# (inglês e tradução de 65 línguas). Entra o que tiver um destes termos no título ou no endereço.
+gdelt_horas: 26
+gdelt_max: 200
+gdelt_termos:
+  - harm reduction
+  - harm-reduction
+  - drug polic
+  - drug checking
+  - drug-checking
+  - pill testing
+  - consumption room
+  - consumption site
+  - injection site
+  - overdose prevention
+  - naloxone
+  - naloxona
+  - nitazen
+  - xylazine
+  - drug deaths
+  - drug-related death
+  - people who use drugs
+  - decriminali
+  - safe supply
+  - methadone
+  - buprenorph
+  - opioid substitution
+  - needle exchange
+  - syringe
+  - redução de riscos
+  - redução de danos
+  - sala de consumo
+  - política de drogas
+  - descriminaliz
+  - reducción de daños
+  - reducción de riesgos
+  - política de drogas
+  - despenaliz
+  - réduction des risques
+  - salle de consommation
+  - politique des drogues
+  - riduzione del danno
+  - drogenkonsumraum
+  - drogenpolitik
+  - drogentote
+  - drugsbeleid
+  - narkotikapolitik
+  - redukcja szkód
+  - snižování škod
+  - ártalomcsökkentés
+  - снижение вреда
+  - наркополитик
+  - зменшення шкоди
+  - замісна терапія
+
+# Antiga pesquisa do GDELT (desligada: bloqueia os servidores do GitHub).
+gdelt: []
 
 # Google News: as mesmas ideias, nas línguas de cada país.
 google_news:
+  - {nome: "Portugal (drogas)", hl: pt-PT, gl: PT, ceid: "PT:pt-150", q: 'drogas OR droga OR ICAD OR toxicodependência OR "salas de consumo"'}
   - {hl: pt-PT, gl: PT, ceid: "PT:pt-150", q: '"redução de riscos" OR "redução de danos" OR "sala de consumo" OR "política de drogas" OR "descriminalização" OR "consumo de drogas"'}
   - {hl: pt-BR, gl: BR, ceid: "BR:pt-419", q: '"redução de danos" OR "política de drogas" OR "PEC das drogas" OR "usuários de drogas"'}
   - {hl: en-GB, gl: GB, ceid: "GB:en", q: '"harm reduction" OR "drug deaths" OR "drug consumption room" OR "drug checking" OR "drug policy"'}
@@ -52,6 +96,27 @@ google_news:
   - {hl: en-IN, gl: IN, ceid: "IN:en", q: '"harm reduction" OR "drug policy" OR "people who use drugs"'}
   - {hl: es-419, gl: CO, ceid: "CO:es-419", q: '"reducción de daños" OR "política de drogas" OR "personas que usan drogas"'}
   - {hl: es-419, gl: MX, ceid: "MX:es-419", q: '"reducción de daños" OR "política de drogas" OR "personas que usan drogas"'}
+
+  # Oportunidades: emprego, consultorias, bolsas, chamadas
+  - {nome: "Oportunidades EN", hl: en-GB, gl: GB, ceid: "GB:en", q: '("call for proposals" OR "call for applications" OR vacancy OR consultancy OR fellowship OR "expression of interest") ("harm reduction" OR "drug policy" OR "people who use drugs")'}
+  - {nome: "Oportunidades PT", hl: pt-PT, gl: PT, ceid: "PT:pt-150", q: '(candidaturas OR concurso OR "oferta de emprego" OR bolsa) ("redução de riscos" OR "comportamentos aditivos" OR drogas)'}
+  - {nome: "Oportunidades ES", hl: es, gl: ES, ceid: "ES:es", q: '(convocatoria OR "oferta de empleo" OR consultoría OR beca) ("reducción de daños" OR "política de drogas")'}
+
+# Portal de financiamento da Comissão Europeia: chamadas abertas ou a abrir com estes termos.
+ue_termos:
+  - drugs
+  - harm reduction
+  - addiction
+  - HIV
+  - youth participation
+
+# Ofertas de trabalho no ReliefWeb (só funciona com um appname aprovado, na variável RELIEFWEB_APPNAME).
+trabalho_termos:
+  - harm reduction
+  - drug policy
+  - people who use drugs
+  - HIV prevention
+  - opioid
 
 # OpenAlex: artigos científicos publicados nos últimos dias.
 openalex_dias: 7
