@@ -1,0 +1,37 @@
+name: Briefing RD
+
+on:
+  schedule:
+    - cron: "23 5 * * *"   # todos os dias às 05:23 UTC (05:23 em Lisboa no inverno, 06:23 no verão)
+  workflow_dispatch: {}    # botão «Run workflow» para correr quando quiseres
+
+permissions:
+  contents: write
+
+concurrency:
+  group: briefing
+  cancel-in-progress: false
+
+jobs:
+  correr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Recolher, filtrar e publicar
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+        run: python briefing.py
+      - name: Guardar no repositório
+        run: |
+          git config user.name "briefing-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs data
+          git commit -m "Briefing $(date -u +%F)" || echo "Nada de novo"
+          git push

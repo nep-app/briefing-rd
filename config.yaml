@@ -1,0 +1,54 @@
+# Configuração do Briefing RD.
+# Mexe aqui para mudar o que se procura. O resto do código não precisa de mudar.
+
+janela_dias: 2          # quanto tempo para trás se procura em cada corrida (há sobreposição; os repetidos saem)
+max_candidatos: 400     # máximo de itens que vão ao filtro da IA por corrida
+lote: 40                # itens por pedido à IA
+pausa_ia_s: 13          # pausa entre pedidos à IA (o nível gratuito do Gemini aceita poucos pedidos por minuto)
+nota_minima: 3          # 1 a 5; só entram itens com nota igual ou superior
+dias_memoria: 45        # durante quanto tempo um link já visto não volta a entrar
+
+# GDELT: notícias do mundo inteiro. Pesquisa-se em inglês e ele procura em 65 línguas traduzidas.
+# Regras: frases entre aspas; vários termos com OR têm de ir entre parênteses.
+gdelt:
+  - '"harm reduction" (drug OR drugs OR overdose OR syringe OR needle)'
+  - '"drug policy"'
+  - '("drug consumption room" OR "supervised consumption" OR "safe consumption site" OR "overdose prevention centre" OR "overdose prevention center")'
+  - '"drug checking"'
+  - '(naloxone OR nitazene OR nitazenes OR xylazine)'
+  - '"people who use drugs"'
+  - '(decriminalisation OR decriminalization) drugs'
+  - '("opioid agonist" OR "opioid substitution" OR methadone OR buprenorphine)'
+  - '("drug-related deaths" OR "drug deaths" OR "overdose deaths")'
+  - '("cannabis regulation" OR "cannabis legalisation" OR "cannabis legalization")'
+  - '("psychedelic therapy" OR psilocybin OR "MDMA-assisted")'
+  - '("Commission on Narcotic Drugs" OR UNODC OR "EU Drugs Agency" OR EUDA)'
+
+# Google News: as mesmas ideias, nas línguas de cada país.
+google_news:
+  - {hl: pt-PT, gl: PT, ceid: "PT:pt-150", q: '"redução de riscos" OR "redução de danos" OR "sala de consumo" OR "política de drogas" OR "descriminalização" OR "consumo de drogas"'}
+  - {hl: pt-BR, gl: BR, ceid: "BR:pt-419", q: '"redução de danos" OR "política de drogas" OR "PEC das drogas" OR "usuários de drogas"'}
+  - {hl: en-GB, gl: GB, ceid: "GB:en", q: '"harm reduction" OR "drug deaths" OR "drug consumption room" OR "drug checking" OR "drug policy"'}
+  - {hl: es, gl: ES, ceid: "ES:es", q: '"reducción de daños" OR "reducción de riesgos" OR "política de drogas" OR "sala de consumo"'}
+  - {hl: fr, gl: FR, ceid: "FR:fr", q: '"réduction des risques" OR "salle de consommation" OR "politique des drogues" OR "halte soins addictions"'}
+  - {hl: de, gl: DE, ceid: "DE:de", q: 'Drogenkonsumraum OR "Drug-Checking" OR Schadensminimierung OR Drogenpolitik OR Drogentote'}
+  - {hl: it, gl: IT, ceid: "IT:it", q: '"riduzione del danno" OR "politiche sulle droghe" OR "drug checking"'}
+  - {hl: nl, gl: NL, ceid: "NL:nl", q: 'drugsbeleid OR "harm reduction" OR gebruiksruimte OR drugscheck'}
+  - {hl: pl, gl: PL, ceid: "PL:pl", q: '"redukcja szkód" OR "polityka narkotykowa"'}
+
+# OpenAlex: artigos científicos publicados nos últimos dias.
+openalex_dias: 7
+openalex:
+  - '"harm reduction" drugs'
+  - '"drug policy"'
+  - '"people who use drugs"'
+  - '"drug consumption room" OR "supervised injection"'
+  - '"drug checking"'
+
+# Feeds RSS diretos (opcional). Cada corrida diz no relatório quais responderam.
+rss: []
+
+# Domínios que nunca entram.
+excluir_dominios:
+  - foxnews.com
+  - example.com
