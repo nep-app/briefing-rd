@@ -3,7 +3,7 @@
 
 janela_dias: 2          # quanto tempo para trás se procura em cada corrida (há sobreposição; os repetidos saem)
 max_candidatos: 400     # máximo de itens que vão ao filtro da IA por corrida
-lote: 40                # itens por pedido à IA
+lote: 60                # itens por pedido à IA
 pausa_ia_s: 13          # pausa entre pedidos à IA (o nível gratuito do Gemini aceita poucos pedidos por minuto)
 nota_minima: 3          # 1 a 5; só entram itens com nota igual ou superior
 dias_memoria: 45        # durante quanto tempo um link já visto não volta a entrar
@@ -35,6 +35,23 @@ google_news:
   - {hl: it, gl: IT, ceid: "IT:it", q: '"riduzione del danno" OR "politiche sulle droghe" OR "drug checking"'}
   - {hl: nl, gl: NL, ceid: "NL:nl", q: 'drugsbeleid OR "harm reduction" OR gebruiksruimte OR drugscheck'}
   - {hl: pl, gl: PL, ceid: "PL:pl", q: '"redukcja szkód" OR "polityka narkotykowa"'}
+
+  # Leste europeu, Balcãs, Cáucaso e Ásia Central (via russo e ucraniano)
+  - {hl: cs, gl: CZ, ceid: "CZ:cs", q: '"snižování škod" OR "drogová politika" OR "harm reduction"'}
+  - {hl: ro, gl: RO, ceid: "RO:ro", q: '"reducerea riscurilor" OR "politica drogurilor" OR "consumatori de droguri"'}
+  - {hl: hu, gl: HU, ceid: "HU:hu", q: 'ártalomcsökkentés OR drogpolitika'}
+  - {hl: el, gl: GR, ceid: "GR:el", q: '"μείωση της βλάβης" OR "πολιτική για τα ναρκωτικά"'}
+  - {hl: uk, gl: UA, ceid: "UA:uk", q: '"зменшення шкоди" OR "замісна терапія" OR наркополітика'}
+  - {hl: ru, gl: RU, ceid: "RU:ru", q: '"снижение вреда" OR наркополитика OR "заместительная терапия"'}
+  - {hl: tr, gl: TR, ceid: "TR:tr", q: '"zarar azaltma" uyuşturucu'}
+  - {hl: sv, gl: SE, ceid: "SE:sv", q: 'skademinimering OR narkotikapolitik OR sprutbyte'}
+  # Fora da Europa, em inglês e espanhol, para precedentes e dados que servem à Europa
+  - {hl: en-AU, gl: AU, ceid: "AU:en", q: '"harm reduction" OR "pill testing" OR "drug checking" OR "drug policy"'}
+  - {hl: en-CA, gl: CA, ceid: "CA:en", q: '"harm reduction" OR "safe supply" OR "supervised consumption" OR decriminalization drugs'}
+  - {hl: en-ZA, gl: ZA, ceid: "ZA:en", q: '"harm reduction" OR "drug policy" OR "people who use drugs"'}
+  - {hl: en-IN, gl: IN, ceid: "IN:en", q: '"harm reduction" OR "drug policy" OR "people who use drugs"'}
+  - {hl: es-419, gl: CO, ceid: "CO:es-419", q: '"reducción de daños" OR "política de drogas" OR "personas que usan drogas"'}
+  - {hl: es-419, gl: MX, ceid: "MX:es-419", q: '"reducción de daños" OR "política de drogas" OR "personas que usan drogas"'}
 
 # OpenAlex: artigos científicos publicados nos últimos dias.
 openalex_dias: 7

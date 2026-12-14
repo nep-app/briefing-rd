@@ -136,7 +136,8 @@ def recolher_openalex(consultas, dias):
         base["api_key"] = os.environ["OPENALEX_API_KEY"]
     for q in consultas:
         try:
-            r = requests.get("https://api.openalex.org/works", params={**base, "search": q}, headers=UA, timeout=60)
+            p = {**base, "filter": base["filter"] + f",title_and_abstract.search:{q}"}
+            r = requests.get("https://api.openalex.org/works", params=p, headers=UA, timeout=60)
             r.raise_for_status()
             res = r.json().get("results", [])
             for w in res:
@@ -225,21 +226,29 @@ objeto por item que ENTRA (os que ficam de fora não aparecem), com estes campos
 """
 
 
-def escolher_modelo(chave_api):
-    escolhido = os.environ.get("GEMINI_MODEL", "").strip()
-    if escolhido:
-        return escolhido
-    r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
-                     headers={"x-goog-api-key": chave_api}, params={"pageSize": 200}, timeout=60)
+GEMINI = "https://generativelanguage.googleapis.com/v1beta/models"
+
+
+def candidatos_modelo(chave_api):
+    """Modelos a experimentar, por ordem. GEMINI_MODEL (variável do repositório) vai sempre à frente."""
+    fixo = os.environ.get("GEMINI_MODEL", "").strip()
+    r = requests.get(GEMINI, headers={"x-goog-api-key": chave_api}, params={"pageSize": 200}, timeout=60)
     r.raise_for_status()
     nomes = [m["name"].split("/", 1)[1] for m in r.json().get("models", [])
              if "generateContent" in m.get("supportedGenerationMethods", [])]
-    flash = [n for n in nomes if "flash" in n and not re.search(r"image|tts|audio|live|thinking|embed", n)]
-    estaveis = [n for n in flash if not re.search(r"preview|exp", n)] or flash
-    if not estaveis:
-        raise RuntimeError(f"nenhum modelo Flash disponível: {nomes[:15]}")
-    sem_lite = [n for n in estaveis if "lite" not in n] or estaveis
-    return sorted(sem_lite, reverse=True)[0]
+    log("Gemini: modelos disponíveis: " + ", ".join(nomes[:25]))
+    flash = [n for n in nomes if "flash" in n and not re.search(r"image|tts|audio|live|thinking|embed|omni", n)]
+    # estáveis antes de preview, normais antes de lite, mais recentes primeiro
+    flash.sort(key=lambda n: (bool(re.search(r"preview|exp", n)), "lite" in n, [-int(x) for x in re.findall(r"\d+", n)]))
+    resto = [n for n in nomes if "flash" in n and n not in flash]
+    return ([fixo] if fixo else []) + flash + resto
+
+
+def pedir(modelo, chave_api, texto):
+    corpo = {"contents": [{"parts": [{"text": texto}]}],
+             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+    return requests.post(f"{GEMINI}/{modelo}:generateContent", headers={"x-goog-api-key": chave_api},
+                         json=corpo, timeout=180)
 
 
 def filtrar(itens, cfg):
@@ -248,24 +257,39 @@ def filtrar(itens, cfg):
         log("Sem GEMINI_API_KEY: sem filtro nem resumos (só os 60 mais recentes).")
         return [{**i, "nota": 3, "seccao": "Mundo", "resumo": "", "porque": "", "pais": i["pais"]} for i in itens[:60]], set()
     try:
-        modelo = escolher_modelo(chave_api)
+        modelos = candidatos_modelo(chave_api)
     except Exception as e:  # noqa: BLE001
-        log(f"Gemini: não consegui escolher o modelo: {e}")
+        log(f"Gemini: não consegui listar os modelos: {str(e)[:150]}")
+        return [], set()
+    # Experimenta cada modelo com um pedido mínimo e fica com o primeiro que responde (o nível gratuito não cobre todos).
+    modelo = None
+    for m in modelos[:8]:
+        r = pedir(m, chave_api, 'Responde só com o JSON {"ok": true}')
+        if r.status_code == 200:
+            modelo = m
+            break
+        log(f"Gemini: {m} recusou ({r.status_code}): {r.text[:120]}")
+        time.sleep(5)
+    if not modelo:
+        log("Gemini: nenhum modelo aceitou pedidos com esta chave.")
         return [], set()
     log(f"Gemini: modelo {modelo}")
     por_id = {i["id"]: i for i in itens}
-    ficam, processados = [], set()
+    ficam, processados, falhas_seguidas = [], set(), 0
     lote = cfg["lote"]
     for n in range(0, len(itens), lote):
+        if falhas_seguidas >= 2:
+            log("Gemini: parei depois de 2 lotes falhados seguidos; o que ficou por ler volta na próxima corrida.")
+            break
         parte = [{k: i[k] for k in ("id", "titulo", "fonte", "pais", "lingua", "texto")} for i in itens[n:n + lote]]
-        corpo = {"contents": [{"parts": [{"text": INSTRUCOES + "\n\nITENS:\n" + json.dumps(parte, ensure_ascii=False)}]}],
-                 "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+        texto_pedido = INSTRUCOES + "\n\nITENS:\n" + json.dumps(parte, ensure_ascii=False)
+        ok = False
         for tentativa in range(3):
             try:
-                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
-                                  headers={"x-goog-api-key": chave_api}, json=corpo, timeout=180)
+                r = pedir(modelo, chave_api, texto_pedido)
                 if r.status_code == 429:
-                    time.sleep(40)
+                    log(f"Gemini 429 no lote {n // lote + 1}: {r.text[:120]}")
+                    time.sleep(30)
                     continue
                 r.raise_for_status()
                 texto = r.json()["candidates"][0]["content"]["parts"][0]["text"]
@@ -276,11 +300,12 @@ def filtrar(itens, cfg):
                         ficam.append({**i, "nota": int(d["nota"]), "seccao": sec, "resumo": d.get("resumo", ""),
                                       "porque": d.get("porque", ""), "pais": d.get("pais", "") or i["pais"]})
                 processados.update(p["id"] for p in parte)
+                ok = True
                 break
             except Exception as e:  # noqa: BLE001
-                if tentativa == 2:
-                    log(f"Gemini falhou no lote {n // lote + 1}: {str(e)[:150]}")
-                time.sleep(15)
+                log(f"Gemini falhou no lote {n // lote + 1} (tentativa {tentativa + 1}): {str(e)[:150]}")
+                time.sleep(10)
+        falhas_seguidas = 0 if ok else falhas_seguidas + 1
         time.sleep(cfg["pausa_ia_s"])
     log(f"Gemini: ficaram {len(ficam)} de {len(itens)} (lidos pela IA: {len(processados)})")
     return ficam, processados
