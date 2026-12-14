@@ -63,21 +63,26 @@ def item(titulo, url, fonte, data, origem, lingua="", pais="", texto=""):
 # ---------------------------------------------------------------- recolha
 
 def recolher_gdelt(consultas, dias):
-    out = []
+    out, inicio, recusas = [], time.monotonic(), 0
     for q in consultas:
         params = {"query": q, "mode": "ArtList", "format": "json", "maxrecords": "150",
                   "timespan": f"{dias}d", "sort": "DateDesc"}
+        if time.monotonic() - inicio > 300 or recusas >= 3:
+            log("GDELT: parei (limite de 5 minutos ou 3 recusas seguidas); o resto da recolha segue.")
+            break
         try:
             # O GDELT limita a um pedido a cada 5 s por endereço, e os servidores do GitHub são partilhados:
-            # quando recusa, espera cada vez mais e tenta de novo.
-            for espera in (0, 20, 45, 90):
+            # quando recusa, espera uma vez e tenta de novo.
+            for espera in (0, 15):
                 time.sleep(espera)
-                r = requests.get("https://api.gdeltproject.org/api/v2/doc/doc", params=params, headers=UA, timeout=60)
+                r = requests.get("https://api.gdeltproject.org/api/v2/doc/doc", params=params, headers=UA, timeout=30)
                 if "limit requests" not in r.text[:200]:
                     break
             if not r.text.strip().startswith("{"):
-                log(f"GDELT recusou «{q[:50]}»: {r.text.strip()[:120]}")
+                recusas += 1
+                log(f"GDELT recusou «{q[:50]}»: {r.text.strip()[:80]}")
             else:
+                recusas = 0
                 arts = r.json().get("articles", [])
                 for a in arts:
                     data = a.get("seendate", "")
@@ -86,8 +91,9 @@ def recolher_gdelt(consultas, dias):
                                     "GDELT", a.get("language", ""), a.get("sourcecountry", "")))
                 log(f"GDELT «{q[:50]}»: {len(arts)}")
         except Exception as e:  # noqa: BLE001
-            log(f"GDELT falhou «{q[:50]}»: {e}")
-        time.sleep(10)  # o GDELT pede no máximo um pedido a cada 5 segundos
+            recusas += 1
+            log(f"GDELT falhou «{q[:50]}»: {str(e)[:80]}")
+        time.sleep(8)  # o GDELT pede no máximo um pedido a cada 5 segundos
     return out
 
 
